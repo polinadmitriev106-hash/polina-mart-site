@@ -228,6 +228,7 @@ h1{font-size:clamp(2.2rem,6.4vw,4.3rem);line-height:1.02;max-width:17ch}
 .field input[aria-invalid="true"],.field textarea[aria-invalid="true"]{border-color:#C4664F;box-shadow:none}
 .field-err{color:#E0907A;font-size:.85rem}
 .field-err:empty{display:none}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 .consent{display:grid;grid-template-columns:20px 1fr;gap:12px;align-items:start;color:var(--dim);font-size:.87rem;line-height:1.5}
 .consent input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--accent)}
 .consent a{border-bottom:1px solid #33333F}
@@ -575,8 +576,15 @@ h1{font-size:clamp(2.2rem,6.4vw,4.3rem);line-height:1.02;max-width:17ch}
           </label>
           <p class="field-err" id="e-consent" role="alert"></p>
 
+          <!-- Ловушка для роботов: поле спрятано за краем экрана, человек его не видит
+               и не заполняет. Заполнено — заявка принимается молча и никуда не уходит. -->
+          <div class="hp" aria-hidden="true">
+            <label for="f-website">Не заполняйте это поле</label>
+            <input id="f-website" name="website" type="text" tabindex="-1" autocomplete="off">
+          </div>
+
           <button class="btn btn-lg" type="submit">Отправить заявку</button>
-          <p class="submit-note">Заявка уйдёт вам в Telegram, копия запишется в таблицу. Если связь не установится, страница предложит позвонить.</p>
+          <p class="submit-note">Заявка уйдёт мне в Telegram, копия запишется в таблицу. Если связь не установится, страница предложит позвонить.</p>
         </form>
 
         <div class="failed" id="failed" hidden>
@@ -695,7 +703,7 @@ h1{font-size:clamp(2.2rem,6.4vw,4.3rem);line-height:1.02;max-width:17ch}
 
   if (note) {
     note.textContent = BOOKING_URL
-      ? "Заявка уйдёт вам в Telegram, копия запишется в таблицу. Если связь не установится, страница предложит позвонить."
+      ? "Заявка уйдёт мне в Telegram, копия запишется в таблицу. Если связь не установится, страница предложит позвонить."
       : "Форма пока не подключена: заявка никуда не уходит. Адрес вебхука n8n вписывается в переменную BOOKING_URL в коде страницы — файл index.html, блок скрипта внизу.";
   }
 
@@ -787,6 +795,8 @@ h1{font-size:clamp(2.2rem,6.4vw,4.3rem);line-height:1.02;max-width:17ch}
       name: document.getElementById("f-name").value.trim(),
       phone: phone.value,
       task: document.getElementById("f-task").value.trim(),
+      website: document.getElementById("f-website").value,
+      consent: true,
       page: location.href,
       sent_at: new Date().toISOString()
     };
@@ -799,7 +809,14 @@ h1{font-size:clamp(2.2rem,6.4vw,4.3rem);line-height:1.02;max-width:17ch}
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     })
-      .then(function(r){ if (!r.ok) throw new Error("HTTP " + r.status); return r; })
+      .then(function(r){
+        /* Сервер отвечает {"ok":true}, если заявка действительно дошла до Telegram.
+           Если карточка не ушла, приходит ok:false — показываем экран «заявка не ушла»,
+           а не благодарность за заявку, которую никто не получил. */
+        return r.json().catch(function(){ return {}; }).then(function(d){
+          if (!r.ok || d.ok !== true) throw new Error(d.error || ("HTTP " + r.status));
+        });
+      })
       .then(function(){ showDone(); })
       .catch(function(){
         /* Сервер не ответил — чаще всего потому, что компьютер с n8n выключен.
